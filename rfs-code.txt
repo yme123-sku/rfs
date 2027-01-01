@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>RFS דיווח</title>
+<style>
+:root{--bg:#f3f5f4;--card:#fff;--ink:#17211d;--dim:#5d6a64;--line:#dbe1de;--go:#0f6b4f;--ok:#dff2e8;--warn:#fdeecb;--warnk:#7a4b00;--bad:#fbdedb;--badk:#96231a}
+@media(prefers-color-scheme:dark){:root{--bg:#121816;--card:#1c2421;--ink:#ecf1ee;--dim:#a3b0aa;--line:#34403b;--go:#1f8a67;--ok:#1b4434;--warn:#4a3710;--warnk:#ffd98a;--bad:#4f211d;--badk:#ffb9b1}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:16px 16px 110px}
+h1{font-size:23px;margin:4px 0}h2{font-size:18px;margin:0 0 6px}
+.dim{color:var(--dim);font-size:15px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+button,input{font:inherit;color:inherit}
+button{min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer}
+button:disabled{opacity:.5}
+input{height:48px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 12px;width:100%;font-size:17px}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+.go{background:var(--go);color:#fff;border-color:var(--go);width:100%;min-height:54px;font-weight:600}
+.row{display:grid;grid-template-columns:1fr 84px 52px;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.row.two{grid-template-columns:1fr 92px}
+.row:last-child{border:0}.row input{text-align:center;padding:0 4px}
+.row button{padding:0;font-size:22px}.row button[aria-pressed=true]{background:var(--go);color:#fff}
+.flex{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.flex:last-child{border:0}
+.tag{font-size:14px;font-weight:600;padding:3px 10px;border-radius:20px;white-space:nowrap}
+.t-ok{background:var(--ok)}.t-w{background:var(--warn);color:var(--warnk)}.t-b{background:var(--bad);color:var(--badk)}
+.bar{position:fixed;bottom:0;inset-inline:0;background:var(--bg);border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+.bar>*{max-width:528px;margin:0 auto;display:block}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.tabs button[aria-pressed=true]{background:var(--go);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.msg{margin-top:8px;min-height:1.4em}.err{color:var(--badk)}
+</style>
+</head>
+<body>
+<main id="app"><p>טוען…</p></main>
+<script>
+'use strict';
+const URL_='https://qmttbbutswktexrnpnde.supabase.co/rest/v1/rpc/', KEY='sb_publishable_pfDbLOW5YyflewllUigw_g_NrDG7qIU';
+const app=document.getElementById('app');
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const fromHash=(location.hash.match(/k=([0-9a-f]{32})/)||[])[1];
+if(fromHash)store.set('rfs_key',fromHash);
+const TOKEN=fromHash||store.get('rfs_key')||'';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ERR={no_access:'הקישור לא פעיל. בקש מיהודה קישור חדש.',day_changed:'התחלף יום. רענן את הדף ודווח שוב.',empty_report:'עוד לא סומן כלום.',past_day:'אי אפשר לשנות תוכנית של יום שעבר.'};
+async function rpc(fn,args){
+  let r;
+  try{r=await fetch(URL_+fn,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({t:TOKEN,...args}),signal:AbortSignal.timeout(20000)})}
+  catch(e){throw new Error('אין חיבור. הנתונים נשארו על המסך, נסה שוב.')}
+  const x=await r.text();let j=null;try{j=x?JSON.parse(x):null}catch(e){}
+  if(!r.ok)throw new Error(ERR[j&&j.message]||'משהו השתבש. נסה שוב.');
+  return j}
+const heDay=d=>new Date(d+'T12:00:00').toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'numeric'});
+const hour=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jerusalem'});
+const addDay=(d,n)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
+const num=v=>{if(String(v).trim()==='')return null;const n=Math.round(Number(v));return Number.isFinite(n)&&n>=0&&n<=100000?n:null};
+
+/* ---- free text -> products. Every number is tied to the words next to it. ---- */
+const STOP=new Set('הכנתי ייצרתי יצרתי עשיתי פתחתי יצאו יצא היום של את גם עוד יחידות יחידה יח עם אני בערך ועוד סך הכל'.split(' '));
+const words=s=>s.replace(/["'׳״()\-–]/g,' ').split(/\s+/).filter(w=>w&&!STOP.has(w));
+const same=(a,b)=>a===b||(a.length>3&&/^[והב]/.test(a)&&a.slice(1)===b)||(a.length>3&&b.length>3&&(a.startsWith(b)||b.startsWith(a)));
+function match(ws,list){
+  if(!ws.length)return[];
+  let best=0,out=[];
+  for(const p of list){const pw=words(p.name);if(!ws.every(w=>pw.some(x=>same(w,x))))continue;
+    const sc=ws.length/pw.length;if(sc>best+1e-9){best=sc;out=[p]}else if(Math.abs(sc-best)<1e-9)out.push(p)}
+  return out}
+function parse(text,products,plan){
+  const found=[],ask=[],miss=[],planned=products.filter(p=>plan[p.id]);
+  for(const seg of text.replace(/(\d)[,](\d{3})(?!\d)/g,'$1$2').split(/[,\n.;]+/)){
+    const tk=seg.trim().split(/(\d+)/).map(s=>s.trim()).filter(s=>/\d/.test(s)||words(s).some(w=>!/^[והב]$/.test(w)));
+    if(!tk.length)continue;
+    if(!tk.some(x=>/^\d+$/.test(x))){miss.push(seg.trim());continue}
+    const first=/^\d+$/.test(tk[0]);
+    for(let i=0;i<tk.length;i+=2){const n=first?tk[i]:tk[i+1],w=first?tk[i+1]:tk[i];
+      if(n===undefined||w===undefined||!/^\d+$/.test(n)||/^\d+$/.test(w)){miss.push([tk[i],tk[i+1]].filter(Boolean).join(' '));continue}
+      const ws=words(w).filter(x=>!/^[והב]$/.test(x));let m=match(ws,planned);if(!m.length)m=match(ws,products);
+      const q=num(n);if(q===null||!m.length)miss.push(n+' '+w);else if(m.length===1)found.push([m[0],q]);else ask.push({text:w,q,opts:m.slice(0,8)})}}
+  return{found,ask,miss}}
+
+/* ---- worker screen ---- */
+function worker(D,back){
+  const P=D.products,byId=Object.fromEntries(P.map(p=>[p.id,p])),plan=D.plan;
+  const draftKey='rfs_draft_'+D.day+'_'+TOKEN.slice(0,6);
+  let q={},note='',bad=false,ask=[],busy=false;
+  try{q=JSON.parse(store.get(draftKey))||(D.mine?{...D.mine.lines}:{})}catch(e){q=D.mine?{...D.mine.lines}:{}}
+  for(const k in q)if(!byId[k])delete q[k];
+  const save=()=>store.set(draftKey,JSON.stringify(q));
+  function draw(){
+    const ids=P.filter(p=>plan[p.id]||q[p.id]!==undefined).map(p=>p.id);
+    app.innerHTML=`<h1>היי ${esc(D.name)}, מה ייצרת היום?</h1><div class="dim">${heDay(D.day)}${D.mine?' · דיווחת ב-'+hour(D.mine.at)+', אפשר לתקן ולשלוח שוב':''}</div>
+    <div class="card"><label for="t"><h2>לכתוב או להכתיב</h2></label><div class="dim">להכתבה: המיקרופון של המקלדת</div>
+    <input id="t" autocomplete="off" placeholder="100 קוראסון חמאה, 60 רוגעלך" style="margin-top:8px"><button id="fill" style="width:100%;margin-top:8px">למלא ברשימה</button>
+    <div class="msg ${bad?'err':''}" role="status">${esc(note)}</div>
+    ${ask.map((a,i)=>`<div>${a.q} ${esc(a.text)}, איזה?<div class="chips">${a.opts.map(o=>`<button data-a="${i}" data-p="${o.id}">${esc(o.name)}</button>`).join('')}</div></div>`).join('')}</div>
+    <div class="card"><h2>${Object.keys(plan).length?'התוכנית להיום':'אין תוכנית להיום'}</h2><div class="dim">✓ אומר: בדיוק לפי התוכנית. לא הכנת? כתוב 0.</div>
+    ${ids.map(id=>`<div class="row"><div>${esc(byId[id].name)}<div class="dim">${plan[id]?'תוכנית '+plan[id]:'לא בתוכנית'}</div></div><input type="number" inputmode="numeric" min="0" data-q="${id}" value="${q[id]??''}" aria-label="כמות ${esc(byId[id].name)}">${plan[id]?`<button data-v="${id}" aria-pressed="${q[id]===plan[id]}" aria-label="${esc(byId[id].name)} לפי התוכנית">✓</button>`:`<button data-x="${id}" aria-label="הסרת ${esc(byId[id].name)}">✕</button>`}</div>`).join('')}
+    <label for="s" class="dim" style="display:block;margin-top:12px">הכנת משהו נוסף?</label><input id="s" autocomplete="off" placeholder="חיפוש מוצר"><div class="chips" id="res"></div></div>
+    ${back?'<button id="back" style="width:100%">חזרה למסך המנהל</button>':''}
+    <div class="bar"><button class="go" id="send">שליחה</button></div>`;
+    const $=i=>document.getElementById(i);
+    const fill=()=>{const r=parse($('t').value,P,plan);r.found.forEach(([p,n])=>q[p.id]=n);ask=r.ask;bad=r.miss.length>0||(!r.found.length&&!r.ask.length);
+      note=[r.found.length?'מילאתי: '+r.found.map(([p,n])=>n+' '+p.name).join(', '):'',r.miss.length?'לא הבנתי: '+r.miss.join(', '):'',!r.found.length&&!r.ask.length&&!r.miss.length?'כתוב כמות ומוצר, למשל: 100 קוראסון חמאה':''].filter(Boolean).join('. ');save();draw()};
+    $('fill').onclick=fill;$('t').onkeydown=e=>{if(e.key==='Enter')fill()};
+    app.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const a=ask.splice(+b.dataset.a,1)[0];q[b.dataset.p]=a.q;note='מילאתי: '+a.q+' '+byId[b.dataset.p].name;bad=false;save();draw()});
+    app.querySelectorAll('[data-q]').forEach(n=>n.oninput=()=>{const id=n.dataset.q,v=num(n.value);if(v===null)delete q[id];else q[id]=v;save();const b=app.querySelector(`[data-v="${id}"]`);if(b)b.setAttribute('aria-pressed',q[id]===plan[id])});
+    app.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{const id=b.dataset.v;if(q[id]===plan[id])delete q[id];else q[id]=plan[id];save();
+      app.querySelector(`[data-q="${id}"]`).value=q[id]??'';b.setAttribute('aria-pressed',q[id]===plan[id])});
+    app.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{delete q[b.dataset.x];save();draw()});
+    $('s').oninput=()=>{const s=$('s').value.trim();$('res').innerHTML=s.length<2?'':P.filter(p=>p.name.includes(s)&&!ids.includes(p.id)).slice(0,8).map(p=>`<button data-add="${p.id}">${esc(p.name)}</button>`).join('')||'<span class="dim">לא נמצא</span>';
+      $('res').querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{q[b.dataset.add]=0;draw();const n=app.querySelector(`[data-q="${b.dataset.add}"]`);n.value='';delete q[b.dataset.add];n.focus()})};
+    if(back)$('back').onclick=back;
+    $('send').onclick=async()=>{if(busy)return;
+      if(ask.length){note='צריך לבחור מוצר לפני ששולחים.';bad=true;draw();return}
+      if(!Object.keys(q).length){note=ERR.empty_report;bad=true;draw();scrollTo(0,0);return}
+      const left=P.filter(p=>plan[p.id]&&q[p.id]===undefined);
+      if(left.length&&!$('send').dataset.sure){$('send').dataset.sure='1';$('send').textContent='חסרים '+left.length+' מהתוכנית. לשלוח בכל זאת?';return}
+      busy=true;$('send').disabled=true;$('send').textContent='שולח…';
+      try{D.mine=await rpc('rfs_report',{day:D.day,lines:q});store.del(draftKey);done()}
+      catch(e){note=e.message;bad=true;draw();scrollTo(0,0)}finally{busy=false}}
+  }
+  function done(){app.innerHTML=`<div class="card"><h1>תודה ${esc(D.name)}, נשמר</h1><p class="dim">${hour(D.mine.at)} · ${Object.keys(D.mine.lines).length} מוצרים</p>${Object.entries(D.mine.lines).map(([id,n])=>`<div class="flex"><span>${esc(byId[id]?byId[id].name:id)}</span><b>${n}</b></div>`).join('')}</div><button id="fix" style="width:100%">לתקן</button>`;
+    document.getElementById('fix').onclick=()=>{q={...D.mine.lines};note='';draw()};scrollTo(0,0)}
+  draw()}
+
+/* ---- manager screen ---- */
+function summary(products,plan,workers){
+  const tot={};for(const w of workers)if(w.report)for(const[k,n]of Object.entries(w.report.lines))tot[k]=(tot[k]||0)+n;
+  const rows=products.filter(p=>plan[p.id]||tot[p.id]!==undefined).map(p=>({name:p.name,plan:plan[p.id]||0,got:tot[p.id]}));
+  return{diff:rows.filter(r=>r.got===undefined||r.got!==r.plan),same:rows.filter(r=>r.got!==undefined&&r.got===r.plan).length}}
+async function manager(D){
+  const P=D.products;let tab='day',day=D.day,M=null,note='',bad=false,edit=null;
+  const load=async()=>{M=await rpc('rfs_day',{d:day})};
+  const act=async f=>{try{await f();bad=false}catch(e){note=e.message;bad=true}draw()};
+  const link=w=>location.origin+location.pathname+'#k='+w.token;
+  function draw(){
+    if(!M){app.innerHTML=`<p class="err">${esc(note)}</p><button id="r" class="go">נסה שוב</button>`;document.getElementById('r').onclick=()=>act(load);return}
+    const on=M.workers.filter(w=>w.active);let h='';
+    if(tab==='day'){const s=summary(P,M.plan,M.workers),last=Math.max(0,...M.workers.map(w=>w.report?w.report.id:0)),okd=last&&M.approved>=last;
+      h=`<div class="card"><h2>מי דיווח</h2>${M.workers.map(w=>`<div class="flex"><span>${esc(w.name)}</span><span class="tag ${w.report?'t-ok':'t-w'}">${w.report?'דיווח '+hour(w.report.at):'עוד לא'}</span></div>`).join('')||'<p class="dim">אין עדיין עובדים. מוסיפים בלשונית "עובדים".</p>'}</div>
+      <div class="card"><h2>מה שונה מהתוכנית</h2>${s.diff.map(r=>`<div class="flex"><span>${esc(r.name)}</span><span class="tag ${r.got===undefined?'t-w':r.got<r.plan?'t-b':'t-ok'}">${r.got===undefined?'לא דווח, תוכנית '+r.plan:r.plan?r.got+' מתוך '+r.plan:r.got+', לא בתוכנית'}</span></div>`).join('')||`<p>${s.same?'הכול לפי התוכנית':'אין עדיין תוכנית או דיווח'}</p>`}<div class="dim">${s.same} מוצרים בדיוק לפי התוכנית</div></div>
+      ${last?(okd?'<div class="card">✓ אישרת את היום הזה</div>':'<button class="go" id="ok">אישור היום</button>'):''}`}
+    if(tab==='plan'){const q=edit,ids=P.filter(p=>q[p.id]!==undefined).map(p=>p.id),past=day<M.today;
+      h=`<div class="card"><h2>תוכנית ל${esc(heDay(day))}</h2>${past?'<p class="dim">יום שעבר, לצפייה בלבד.</p>':''}
+      ${past?'':'<label for="t" class="dim">לכתוב או להכתיב</label><input id="t" autocomplete="off" placeholder="100 קוראסון חמאה, 200 רוגעלך"><button id="fill" style="width:100%;margin:8px 0">להוסיף לתוכנית</button>'}
+      ${(edit.ask||[]).map((a,i)=>`<div>${a.q} ${esc(a.text)}, איזה?<div class="chips">${a.opts.map(o=>`<button data-a="${i}" data-p="${o.id}">${esc(o.name)}</button>`).join('')}</div></div>`).join('')}
+      ${ids.map(id=>{const p=P.find(x=>x.id===id);return`<div class="row two"><span>${esc(p.name)}</span><input type="number" inputmode="numeric" min="0" ${past?'disabled':''} data-q="${id}" value="${q[id]}" aria-label="תוכנית ${esc(p.name)}"></div>`}).join('')||'<p class="dim">ריק</p>'}</div>${past?'':'<button class="go" id="save">שמירת התוכנית</button>'}`}
+    if(tab==='team')h=`<div class="card"><h2>עובדים</h2><div class="dim">לכל עובד קישור אישי. מי שיש לו את הקישור מדווח בשמו.</div>${on.map(w=>`<div class="flex"><span>${esc(w.name)}</span><span><button data-l="${w.id}">קישור</button> <button data-off="${w.id}">הסרה</button></span></div>`).join('')}
+      <label for="n" class="dim">עובד חדש</label><input id="n" maxlength="40" autocomplete="off"><button id="add" style="width:100%;margin-top:8px">הוספה</button></div>`;
+    app.innerHTML=`<h1>${esc(heDay(day))}</h1><div class="chips"><button data-d="-1">יום קודם</button><button data-d="0">היום</button><button data-d="1">יום הבא</button><button id="ref">רענון</button></div>
+    <div class="tabs">${[['day','היום'],['plan','תוכנית'],['team','עובדים']].map(([k,n])=>`<button data-t="${k}" aria-pressed="${tab===k}">${k==='day'&&day!==M.today?'דיווחים':n}</button>`).join('')}</div>
+    <div class="msg ${bad?'err':''}" role="status">${esc(note)}</div>${h}<button id="me" style="width:100%;margin-top:12px">לדווח בעצמי</button>`;
+    note='';
+    const $=i=>document.getElementById(i),all=(s,f)=>app.querySelectorAll(s).forEach(f);
+    const fresh=()=>{edit={...M.plan}};
+    const leave=()=>{if(tab!=='plan'||!edit)return true;const c={...edit};delete c.ask;return JSON.stringify(c)===JSON.stringify(M.plan)||confirm('התוכנית לא נשמרה. לצאת בלי לשמור?')};
+    all('[data-t]',b=>b.onclick=()=>{if(!leave())return;tab=b.dataset.t;fresh();draw()});
+    all('[data-d]',b=>b.onclick=()=>{if(!leave())return;const old=day;day=+b.dataset.d?addDay(day,+b.dataset.d):M.today;act(async()=>{try{await load();fresh()}catch(e){day=old;throw e}})});
+    $('ref').onclick=()=>{if(leave())act(async()=>{await load();fresh()})};
+    $('me').onclick=()=>{if(leave())start(true)};
+    if($('ok'))$('ok').onclick=()=>{const last=Math.max(...M.workers.map(w=>w.report?w.report.id:0));$('ok').disabled=true;act(async()=>{await rpc('rfs_approve',{d:day,last_id:last});await load()})};
+    if($('fill'))$('fill').onclick=()=>{const r=parse($('t').value,P,{});r.found.forEach(([p,n])=>edit[p.id]=n);edit.ask=r.ask;note=r.miss.length?'לא הבנתי: '+r.miss.join(', '):r.found.length?'נוסף. עוד לא נשמר.':'';bad=r.miss.length>0;draw()};
+    all('[data-a]',b=>b.onclick=()=>{const a=edit.ask.splice(+b.dataset.a,1)[0];edit[b.dataset.p]=a.q;draw()});
+    all('[data-q]',n=>n.oninput=()=>{edit[n.dataset.q]=num(n.value)??0});
+    if($('save'))$('save').onclick=()=>{if(edit.ask&&edit.ask.length){note='צריך לבחור מוצר לפני ששומרים.';bad=true;draw();return}
+      const l={...edit};delete l.ask;$('save').disabled=true;act(async()=>{M.plan=await rpc('rfs_plan',{d:day,lines:l});fresh();note='התוכנית נשמרה'})};
+    if($('add'))$('add').onclick=()=>{const n=$('n').value.trim();if(!n)return;$('add').disabled=true;act(async()=>{await rpc('rfs_worker_add',{worker_name:n});await load()})};
+    all('[data-off]',b=>b.onclick=()=>{const w=on.find(x=>x.id===b.dataset.off);if(confirm('להסיר את '+w.name+'? הקישור שלו יפסיק לעבוד. הדיווחים נשמרים.'))act(async()=>{await rpc('rfs_worker_off',{worker:w.id});await load()})});
+    all('[data-l]',b=>b.onclick=async()=>{const w=on.find(x=>x.id===b.dataset.l),u=link(w);
+      try{if(navigator.share){await navigator.share({title:'RFS דיווח',text:'היי '+w.name+', זה הקישור שלך לדיווח היומי',url:u});return}await navigator.clipboard.writeText(u);note='הקישור של '+w.name+' הועתק';bad=false;draw()}
+      catch(e){if(e.name!=='AbortError')prompt('הקישור של '+w.name,u)}});
+  }
+  await act(async()=>{await load();edit={...M.plan}})}
+
+async function start(asWorker){
+  if(!TOKEN){app.innerHTML='<h1>RFS דיווח</h1><p>כדי להיכנס, פתח את הקישור האישי שקיבלת.</p>';return}
+  app.innerHTML='<p>טוען…</p>';
+  try{const D=await rpc('rfs_open',{});
+    if(D.manager&&!asWorker)await manager(D);else worker(D,D.manager?()=>start(false):null)}
+  catch(e){app.innerHTML=`<p class="err">${esc(e.message)}</p><button class="go" id="again">נסה שוב</button>`;document.getElementById('again').onclick=()=>start(asWorker)}}
+start(false);
+</script>
+</body>
+</html>
